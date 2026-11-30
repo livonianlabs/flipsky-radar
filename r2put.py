@@ -1,5 +1,5 @@
 # Uploads a folder's radar frames, then indexes, to the R2 bucket (keys from R2_KEYS, default r2.txt).
-import re, hashlib, hmac, datetime, urllib.request, sys, os
+import re, hashlib, hmac, datetime, urllib.request, urllib.error, sys, os, time
 t = open(os.environ.get('R2_KEYS', 'r2.txt'), encoding='utf-8-sig').read()
 url = re.search(r'https://([a-f0-9]+)\.r2\.cloudflarestorage\.com', t)
 hexes = re.findall(r'\b[a-f0-9]{32,64}\b', t)
@@ -20,8 +20,15 @@ def put(path, name, ctype, cache):
     h = {k2: v for k2, v in hdr.items() if k2 != 'host'}
     h['Authorization'] = f"AWS4-HMAC-SHA256 Credential={kid}/{scope}, SignedHeaders={sh}, Signature={sig}"
     urllib.request.urlopen(urllib.request.Request(f"https://{host}/flipsky-radar/{name}", data=body, headers=h, method='PUT'), timeout=60)
+def put_retry(*a):
+    # R2 now and then answers 500: try again a few times before failing the run.
+    for i in range(4):
+        try: return put(*a)
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as e:
+            if i == 3 or (isinstance(e, urllib.error.HTTPError) and e.code < 500): raise
+            print('retry', a[1], e); time.sleep(3 * (i + 1))
 d = sys.argv[1]
 fs = sorted(os.listdir(d))
 for f in [x for x in fs if x.endswith('.png')] + [x for x in fs if x.endswith('.json')]:
-    put(os.path.join(d, f), f, 'image/png' if f.endswith('.png') else 'application/json', 'public, max-age=86400' if f.endswith('.png') else 'public, max-age=120')
+    put_retry(os.path.join(d, f), f, 'image/png' if f.endswith('.png') else 'application/json', 'public, max-age=86400' if f.endswith('.png') else 'public, max-age=120')
 print('uploaded', len(fs))
