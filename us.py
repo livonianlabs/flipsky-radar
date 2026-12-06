@@ -17,7 +17,7 @@ UA = {'User-Agent': 'FlipSky radar (livonianlabs.github.io)'}
 def frame(t):
     url = SRC.format(y=t.year, m=t.month, d=t.day, H=t.hour, M=t.minute)
     try:
-        raw = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=90).read()
+        raw = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20).read()
     except Exception:
         return None
     a = np.array(Image.open(io.BytesIO(raw)))
@@ -39,9 +39,11 @@ def main():
     start = now - dt.timedelta(hours=hours)
     t = start.replace(minute=start.minute // 15 * 15, second=0, microsecond=0)
     names, shape = {}, None
+    import time; t0 = time.time()
     while t <= now:
         name = t.strftime('us_%Y%m%dT%H%MZ.png'); p = os.path.join(out, name)
-        if not os.path.exists(p):
+        # When IEM is slow, stop fetching after 4 minutes so the job doesn't block the next runs.
+        if not os.path.exists(p) and time.time() - t0 < 240:
             img = frame(t)
             if img is not None: Image.fromarray(img, 'L').save(p, optimize=True)
         if os.path.exists(p):
